@@ -40,7 +40,7 @@ enum JSONLDRenderer {
         if ld.articleBodyIsHTML {
             let bounded = HTMLToMarkdown.truncateUTF8(ld.articleBody, maxBytes: maxBytes)
             let marked = HTMLToMarkdown.replaceImgTagsWithMarkers(bounded, baseURL: baseURL)
-            return Output(markdown: HTMLToMarkdown.convert(marked.html), markerMap: marked.markerMap)
+            return Output(markdown: HTMLToMarkdown.convert(marked.html, baseURL: baseURL), markerMap: marked.markerMap)
         }
 
         // The lead image goes through the same marker injection as any
@@ -51,7 +51,8 @@ enum JSONLDRenderer {
         let splits = candidateSplits(ld.articleBody)
         let blocks = hydratedBlocks(
             splits: splits,
-            pageHTML: HTMLToMarkdown.truncateUTF8(pageHTML, maxBytes: maxBytes)
+            pageHTML: HTMLToMarkdown.truncateUTF8(pageHTML, maxBytes: maxBytes),
+            baseURL: baseURL
         ) ?? [HTMLToMarkdown.convert(plainHTML(splitParagraphs(ld.articleBody)))]
 
         let markdown = ([leadMarkdown] + blocks)
@@ -74,7 +75,7 @@ enum JSONLDRenderer {
     /// (one Wired body uses "\n" almost everywhere but "\n\n" once), so each
     /// plausible split is aligned against the page and the one that accounts
     /// for the most article text wins.
-    private static func hydratedBlocks(splits: [[String]], pageHTML: String) -> [String]? {
+    private static func hydratedBlocks(splits: [[String]], pageHTML: String, baseURL: URL?) -> [String]? {
         guard splits.contains(where: { !$0.isEmpty }),
               let document = SwiftSoupAdapter.parse(html: pageHTML)
         else { return nil }
@@ -98,10 +99,10 @@ enum JSONLDRenderer {
 
         var blocks: [String] = []
         if let firstIndex = matches.compactMap({ $0 }).first {
-            blocks += ledeBlocks(before: candidates, at: firstIndex)
+            blocks += ledeBlocks(before: candidates, at: firstIndex, baseURL: baseURL)
         }
         for (paragraph, match) in zip(paragraphs, matches) {
-            if let match, let rendered = render(candidates[match].node), !rendered.isEmpty {
+            if let match, let rendered = render(candidates[match].node, baseURL: baseURL), !rendered.isEmpty {
                 blocks.append(rendered)
             } else {
                 blocks.append(HTMLToMarkdown.convert(plainHTML([paragraph])))
@@ -200,7 +201,7 @@ enum JSONLDRenderer {
 
     /// Opening paragraphs that sit just before the first matched block but
     /// are missing from the JSON-LD body.
-    private static func ledeBlocks(before candidates: [Candidate], at index: Int) -> [String] {
+    private static func ledeBlocks(before candidates: [Candidate], at index: Int, baseURL: URL?) -> [String] {
         let first = candidates[index].node
         var lede: [HTMLNode] = []
 
@@ -215,7 +216,7 @@ enum JSONLDRenderer {
             }
         }
 
-        return lede.compactMap { render($0) }.filter { !$0.isEmpty }
+        return lede.compactMap { render($0, baseURL: baseURL) }.filter { !$0.isEmpty }
     }
 
     private static func isLedeParagraph(_ node: HTMLNode) -> Bool {
@@ -228,9 +229,9 @@ enum JSONLDRenderer {
 
     /// Markdown for one matched DOM block; nil when it can't be rendered
     /// safely (it holds an image, which would bypass marker injection).
-    private static func render(_ node: HTMLNode) -> String? {
+    private static func render(_ node: HTMLNode, baseURL: URL?) -> String? {
         guard !containsImage(node) else { return nil }
-        let markdown = HTMLToMarkdown.convert(node: node)
+        let markdown = HTMLToMarkdown.convert(node: node, baseURL: baseURL)
         return node.tag == "li" && !markdown.isEmpty ? "- " + markdown : markdown
     }
 

@@ -851,4 +851,28 @@ final class ReadabilityExtractorTests: XCTestCase {
                            "Mismatch for \(text.debugDescription)")
         }
     }
+
+    func testBRSeparatedParagraphsStaySeparate() throws {
+        let sentence = "This sentence is long enough, with commas, to score as article prose for extraction. "
+        let text = (1...5).map { "Paragraph \($0). " + String(repeating: sentence, count: 3) }.joined(separator: "<br /><br />")
+        let html = "<html><body><div><font size=\"2\">\(text)</font></div></body></html>"
+        let result = try XCTUnwrap(ReadabilityExtractor.extract(html: html, url: nil))
+        let md = HTMLToMarkdown.convert(node: result.articleNode)
+        XCTAssertTrue(md.contains("\n\nParagraph 2."), md)
+        XCTAssertTrue(md.contains("\n\nParagraph 5."), md)
+    }
+
+    func testDataTableKeepsLinkOnlyCells() throws {
+        let prose = String(repeating: "Saturn is a planet, with rings, moons, and weather worth describing. ", count: 8)
+        let html = """
+        <html><body><article><table class="infobox">
+        <tr><th>Named after</th><td><a href="/s">Saturn</a></td></tr>
+        <tr><th><a href="/a">Aphelion</a></th><td>1,514 million km</td></tr>
+        </table><p>\(prose)</p></article></body></html>
+        """
+        let result = try XCTUnwrap(ReadabilityExtractor.extract(html: html, url: nil))
+        let md = HTMLToMarkdown.convert(node: result.articleNode)
+        XCTAssertTrue(md.contains("| Named after | Saturn |"), md)
+        XCTAssertTrue(md.contains("| Aphelion | 1,514 million km |"), md)
+    }
 }

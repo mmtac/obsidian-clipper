@@ -900,4 +900,31 @@ final class HTMLToMarkdownTests: XCTestCase {
         XCTAssertEqual(Set(result.markerMap.values.map(\.absoluteString)),
                        ["https://img.example.com/a.jpg?width=2000", "https://img.example.com/b.jpg?width=2000"])
     }
+
+    // MARK: - Relative links
+
+    func testRelativeLinksAndImagesResolveAgainstBaseURL() {
+        let base = URL(string: "https://example.com/docs/page")!
+        let html = """
+        <p><a href="/en-US/a">root</a> <a href="b">sibling</a> <a href="#note">anchor</a>
+        <a href="mailto:x@example.com">mail</a></p>
+        <img src="//cdn.example.com/i.png" alt="i">
+        <blockquote><a href="/q">quoted</a></blockquote>
+        """
+        let md = HTMLToMarkdown.convert(html, baseURL: base)
+        XCTAssertTrue(md.contains("[root](https://example.com/en-US/a)"), md)
+        XCTAssertTrue(md.contains("[sibling](https://example.com/docs/b)"), md)
+        XCTAssertTrue(md.contains("[anchor](https://example.com/docs/page#note)"), md)
+        XCTAssertTrue(md.contains("[mail](mailto:x@example.com)"), md)
+        XCTAssertTrue(md.contains("![i](https://cdn.example.com/i.png)"), md)
+        XCTAssertTrue(md.contains("> [quoted](https://example.com/q)"), md)
+    }
+
+    // MARK: - Table cells
+
+    func testTableCellsStayOnOneLine() {
+        let html = "<table><tr><th>Radius</th><td>58232 km<br>9.1 Earths<div>a | b</div></td></tr></table>"
+        let md = HTMLToMarkdown.convert(html)
+        XCTAssertTrue(md.contains("| Radius | 58232 km 9.1 Earths a \\| b |"), md)
+    }
 }
