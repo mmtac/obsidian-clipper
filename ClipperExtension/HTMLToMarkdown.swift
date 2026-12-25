@@ -31,7 +31,7 @@ enum HTMLToMarkdown {
 
     /// Main entry point: takes raw HTML and returns Markdown text.
     /// Pure Swift — no UIKit/WebKit dependency, safe to call from any thread.
-    static func convert(_ html: String) -> String {
+    static func convert(_ html: String, baseURL: URL? = nil) -> String {
         // Truncate oversized HTML to prevent memory exhaustion
         let htmlToConvert = truncateUTF8(html, maxBytes: maxHTMLSize)
 
@@ -41,6 +41,7 @@ enum HTMLToMarkdown {
         }
 
         var ctx = MarkdownContext()
+        ctx.baseURL = baseURL
         renderNode(document, to: &ctx)
 
         return finalizeMarkdown(ctx.result)
@@ -50,8 +51,9 @@ enum HTMLToMarkdown {
     /// the HTML parser. Used when the caller (e.g. ReadabilityExtractor) has
     /// already built the tree — avoids a redundant second parse of the same
     /// content.
-    static func convert(node: HTMLNode) -> String {
+    static func convert(node: HTMLNode, baseURL: URL? = nil) -> String {
         var ctx = MarkdownContext()
+        ctx.baseURL = baseURL
         renderNode(node, to: &ctx)
 
         return finalizeMarkdown(ctx.result)
@@ -81,6 +83,8 @@ enum HTMLToMarkdown {
         var result: String = ""
         var inPre = false
         var inCode = false
+        /// Page URL that relative link and image targets resolve against.
+        var baseURL: URL?
         var listStack: [ListKind] = []
         /// Current element nesting depth; rendering stops descending past
         /// `HTMLNode.maxDepth` so pathological pages can't overflow the stack.
@@ -225,6 +229,7 @@ enum HTMLToMarkdown {
                 // Render children to a sub-context, then prefix each line with >
                 var sub = MarkdownContext()
                 sub.depth = ctx.depth
+                sub.baseURL = ctx.baseURL
                 renderChildren(node, to: &sub)
                 let lines = sub.result.trimmingCharacters(in: .whitespacesAndNewlines)
                     .components(separatedBy: "\n")
@@ -242,7 +247,7 @@ enum HTMLToMarkdown {
                     // Strip dangerous links, keep text only
                     ctx.result += text
                 } else {
-                    ctx.result += "[\(text)](\(Self.sanitizeLinkHref(href)))"
+                    ctx.result += "[\(text)](\(Self.sanitizeLinkHref(Self.resolve(href, against: ctx.baseURL))))"
                 }
 
             case "img":
@@ -250,7 +255,7 @@ enum HTMLToMarkdown {
                 let src = node.attribute("src") ?? ""
                 let alt = node.attribute("alt") ?? ""
                 if !src.isEmpty {
-                    ctx.result += "![\(alt)](\(src))"
+                    ctx.result += "![\(alt)](\(Self.resolve(src, against: ctx.baseURL)))"
                 }
 
             case "ul":
@@ -384,7 +389,7 @@ enum HTMLToMarkdown {
             var cells: [String] = []
             for child in node.children {
                 if child.tag == "td" || child.tag == "th" {
-                    cells.append(child.textContent.trimmingCharacters(in: .whitespacesAndNewlines))
+                    cells.append(cellText(child))
                 }
             }
             if !cells.isEmpty { rows.append(cells) }
@@ -395,10 +400,41 @@ enum HTMLToMarkdown {
         }
     }
 
+    /// A cell's text on one line: a newline or bare `|` would break the row.
+    private static func cellText(_ cell: HTMLNode) -> String {
+        var pieces = ""
+        func collect(_ node: HTMLNode, depth: Int) {
+            guard depth < HTMLNode.maxDepth else { return }
+            switch node.kind {
+            case .text(let text):
+                pieces += text
+            case .element(let tag, _):
+                let breaks = blockTags.contains(tag)
+                if breaks { pieces += " " }
+                node.children.forEach { collect($0, depth: depth + 1) }
+                if breaks { pieces += " " }
+            }
+        }
+        collect(cell, depth: 0)
+        return collapseWhitespace(pieces)
+            .trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "|", with: "\\|")
+    }
+
     /// Check if a URL has a dangerous scheme (javascript:, data:, vbscript:).
     private static func isDangerousScheme(_ href: String) -> Bool {
         let lower = href.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return lower.hasPrefix("javascript:") || lower.hasPrefix("data:") || lower.hasPrefix("vbscript:")
+    }
+
+    /// Make a relative, root-relative, protocol-relative or fragment target
+    /// absolute: a saved note has no page URL to resolve it against.
+    private static func resolve(_ target: String, against baseURL: URL?) -> String {
+        let trimmed = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let baseURL, URL(string: trimmed)?.scheme == nil,
+              let resolved = URL(string: trimmed, relativeTo: baseURL)
+        else { return target }
+        return resolved.absoluteString
     }
 
     /// Escape parentheses in link URLs to prevent broken Markdown.

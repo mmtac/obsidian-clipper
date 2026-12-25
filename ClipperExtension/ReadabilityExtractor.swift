@@ -959,8 +959,11 @@ private extension ReadabilityExtractor {
                     }
                 }
                 if brCount >= 2 {
-                    // Replace the chain with a double newline text node
-                    children.replaceSubrange(i..<j, with: [HTMLNode(kind: .text("\n\n"))])
+                    // Keep exactly two <br>s. A "\n\n" text node would be
+                    // collapsed to a space like any other whitespace.
+                    let breaks = children[i..<j].filter { $0.tag == "br" }.prefix(2)
+                    children.replaceSubrange(i..<j, with: breaks)
+                    i += 1
                 }
             }
             i += 1
@@ -1203,6 +1206,13 @@ private extension ReadabilityExtractor {
         // are prose, not removable blocks.
         if let tag = element.tag, inlineContentContainers.contains(tag) {
             removeEmptyChildren(element)
+            return
+        }
+
+        // A data table pairs cells by position, so dropping a link-only cell or
+        // row garbles it. Link-dense tables (navboxes) are still cleaned.
+        if element.tag == "table", countDescendants(element, tag: "th") > 0,
+           computeLinkDensity(element) <= 0.5 {
             return
         }
 

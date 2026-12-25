@@ -188,4 +188,27 @@ final class ClipResultTests: XCTestCase {
         XCTAssertTrue(md.contains("> Line one"), "OCR text should be in blockquote format")
         XCTAssertTrue(md.contains("> Line two"), "Multi-line OCR should continue blockquote")
     }
+
+    func testLeadingHeadingRepeatingTheTitleIsDropped() {
+        for heading in ["# My Title", "## My  Title"] {
+            let result = ClipResult(title: "My Title", sourceURL: nil,
+                                    markdownBody: "\(heading)\n\nBody text", images: [], clippedDate: Date())
+            let md = result.toMarkdown(includeFrontmatter: false)
+            XCTAssertEqual(md.components(separatedBy: "Title").count - 1, 1, md)
+            XCTAssertTrue(md.contains("Body text"), md)
+        }
+    }
+
+    func testLeadingHeadingDifferentFromTitleIsKept() {
+        let result = ClipResult(title: "My Title", sourceURL: nil,
+                                markdownBody: "## Introduction\n\nBody text", images: [], clippedDate: Date())
+        XCTAssertTrue(result.toMarkdown(includeFrontmatter: false).contains("## Introduction"))
+    }
+
+    func testRepeatedTitleWithDifferentApostropheStyleIsDropped() {
+        let result = ClipResult(title: "France's plan", sourceURL: nil,
+                                markdownBody: "# France\u{2019}s plan\n\nBody text", images: [], clippedDate: Date())
+        let md = result.toMarkdown(includeFrontmatter: false)
+        XCTAssertFalse(md.contains("France\u{2019}s plan"), md)
+    }
 }

@@ -61,7 +61,7 @@ struct ClipResult: Sendable {
             parts.append("> [Source](\(url.absoluteString)) — Clipped \(dateStr)\n")
         }
 
-        parts.append(markdownBody)
+        parts.append(Self.droppingRepeatedTitle(from: markdownBody, title: displayTitle))
 
         // Append any unreferenced images as a fallback section.
         // Images that were placed inline via markers are already in the body.
@@ -96,6 +96,20 @@ struct ClipResult: Sendable {
         }
 
         return parts.joined(separator: "\n")
+    }
+
+    /// Drop a body-opening H1/H2 that repeats the title already written above.
+    private static func droppingRepeatedTitle(from body: String, title: String) -> String {
+        let lines = body.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let first = lines.first,
+              let marker = first.range(of: "^##? +", options: .regularExpression)
+        else { return body }
+        let heading = first[marker.upperBound...]
+            .replacingOccurrences(of: "\\*", with: "*")
+            .replacingOccurrences(of: "\\`", with: "`")
+        guard JSONLDRenderer.normalize(heading) == JSONLDRenderer.normalize(title) else { return body }
+        let rest = lines.count > 1 ? String(lines[1]) : ""
+        return String(rest.drop(while: \.isNewline))
     }
 
     /// Collapse runs of whitespace (including newlines and tabs) into single spaces

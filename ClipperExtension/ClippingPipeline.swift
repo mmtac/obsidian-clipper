@@ -307,14 +307,14 @@ enum ClippingPipeline {
 
         return try await offMain {
             if let result = ReadabilityExtractor.extract(html: markedHTML, url: baseURL) {
-                let candidate = HTMLToMarkdown.convert(node: result.articleNode)
+                let candidate = HTMLToMarkdown.convert(node: result.articleNode, baseURL: baseURL)
                 if candidate.filter({ !$0.isWhitespace }).count >= 100 {
                     return Extraction(markdownBody: MarkdownCleanup.trimBoilerplate(candidate),
                                       markerMap: markerResult.markerMap,
                                       route: "readability", title: result.title)
                 }
             }
-            return Extraction(markdownBody: MarkdownCleanup.trimBoilerplate(HTMLToMarkdown.convert(markedHTML)),
+            return Extraction(markdownBody: MarkdownCleanup.trimBoilerplate(HTMLToMarkdown.convert(markedHTML, baseURL: baseURL)),
                               markerMap: markerResult.markerMap, route: "fullPage", title: nil)
         }
     }
